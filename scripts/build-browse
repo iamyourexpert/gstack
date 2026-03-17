@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+mkdir -p "$ROOT/browse/dist"
+
+# Compile from /tmp, then install into the workspace. This avoids Bun rename
+# failures on mounted filesystems like dev-container workspaces.
+cd /tmp
+bun build --compile "$ROOT/browse/src/cli.ts" --outfile "$TMP_DIR/browse"
+bun build --compile "$ROOT/browse/src/find-browse.ts" --outfile "$TMP_DIR/find-browse"
+
+install -m 755 "$TMP_DIR/browse" "$ROOT/browse/dist/browse"
+install -m 755 "$TMP_DIR/find-browse" "$ROOT/browse/dist/find-browse"
+git -C "$ROOT" rev-parse HEAD > "$ROOT/browse/dist/.version"
+rm -f "$ROOT"/.*.bun-build

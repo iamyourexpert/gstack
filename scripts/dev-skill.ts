@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 /**
- * dev:skill — Watch mode for SKILL.md template development.
+ * dev:skill — Watch mode for agent template development.
  *
- * Watches .tmpl files, regenerates SKILL.md files on change,
- * validates all $B commands immediately.
+ * Watches .tmpl files, regenerates Copilot agent files on change,
+ * validates legacy command usage where present.
  */
 
 import { validateSkill } from '../test/helpers/skill-parser';
@@ -14,14 +14,14 @@ import * as path from 'path';
 const ROOT = path.resolve(import.meta.dir, '..');
 
 const TEMPLATES = [
-  { tmpl: path.join(ROOT, 'SKILL.md.tmpl'), output: 'SKILL.md' },
-  { tmpl: path.join(ROOT, 'browse', 'SKILL.md.tmpl'), output: 'browse/SKILL.md' },
+  { tmpl: path.join(ROOT, 'SKILL.md.tmpl'), output: '.github/agents/gstack.agent.md' },
+  { tmpl: path.join(ROOT, 'browse', 'SKILL.md.tmpl'), output: '.github/agents/browse.agent.md' },
 ];
 
 function regenerateAndValidate() {
   // Regenerate
   try {
-    execSync('bun run scripts/gen-skill-docs.ts', { cwd: ROOT, stdio: 'pipe' });
+    execSync('bun run scripts/gen-skill-docs.ts --platform=copilot', { cwd: ROOT, stdio: 'pipe' });
   } catch (err: any) {
     console.log(`  [gen]   ERROR: ${err.stderr?.toString().trim() || err.message}`);
     return;

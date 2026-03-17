@@ -1,9 +1,9 @@
 /**
- * Claude CLI subprocess runner for skill E2E testing.
+ * Copilot subprocess runner for skill E2E testing.
  *
- * Spawns `claude -p` as a completely independent process (not via Agent SDK),
- * so it works inside Claude Code sessions. Pipes prompt via stdin, streams
- * NDJSON output for real-time progress, scans for browse errors.
+ * Runs a configurable Copilot command as an independent process.
+ * Prompt is piped via stdin, NDJSON-like output is parsed for progress,
+ * and browse-related errors are scanned from transcript + stderr.
  */
 
 import * as fs from 'fs';
@@ -95,7 +95,7 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
         }
       }
 
-      if (event.type === 'result') resultLine = event;
+      if (event.type === 'result' || event.type === 'final') resultLine = event;
     } catch { /* skip malformed lines */ }
   }
 
@@ -104,6 +104,22 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
 
 function truncate(s: string, max: number): string {
   return s.length > max ? s.slice(0, max) + '…' : s;
+}
+
+function normalizeToolName(item: any): string {
+  return item?.name || item?.tool || 'unknown';
+}
+
+function normalizeToolInput(item: any): any {
+  return item?.input || item?.arguments || {};
+}
+
+function copilotCommandParts(): string[] {
+  const raw = process.env.COPILOT_E2E_COMMAND || '';
+  if (!raw.trim()) {
+    throw new Error('COPILOT_E2E_COMMAND is required for Copilot E2E tests. Example: COPILOT_E2E_COMMAND="gh copilot run --output-format stream-json"');
+  }
+  return raw.split(' ').filter(Boolean);
 }
 
 // --- Main runner ---
@@ -121,7 +137,7 @@ export async function runSkillTest(options: {
     prompt,
     workingDirectory,
     maxTurns = 15,
-    allowedTools = ['Bash', 'Read', 'Write'],
+    allowedTools = ['execute', 'read', 'edit', 'search'],
     timeout = 120_000,
     testName,
     runId,
@@ -140,22 +156,18 @@ export async function runSkillTest(options: {
     } catch { /* non-fatal */ }
   }
 
-  // Spawn claude -p with streaming NDJSON output. Prompt piped via stdin to
-  // avoid shell escaping issues. --verbose is required for stream-json mode.
+  const baseCommand = copilotCommandParts();
   const args = [
-    '-p',
-    '--output-format', 'stream-json',
-    '--verbose',
-    '--dangerously-skip-permissions',
+    ...baseCommand,
     '--max-turns', String(maxTurns),
-    '--allowed-tools', ...allowedTools,
+    '--tools', allowedTools.join(','),
   ];
 
   // Write prompt to a temp file and pipe it via shell to avoid stdin buffering issues
   const promptFile = path.join(workingDirectory, '.prompt-tmp');
   fs.writeFileSync(promptFile, prompt);
 
-  const proc = Bun.spawn(['sh', '-c', `cat "${promptFile}" | claude ${args.map(a => `"${a}"`).join(' ')}`], {
+  const proc = Bun.spawn(['sh', '-c', `cat "${promptFile}" | ${args.map(a => `"${a}"`).join(' ')}`], {
     cwd: workingDirectory,
     stdout: 'pipe',
     stderr: 'pipe',
@@ -202,7 +214,9 @@ export async function runSkillTest(options: {
               if (item.type === 'tool_use') {
                 liveToolCount++;
                 const elapsed = Math.round((Date.now() - startTime) / 1000);
-                const progressLine = `  [${elapsed}s] turn ${liveTurnCount} tool #${liveToolCount}: ${item.name}(${truncate(JSON.stringify(item.input || {}), 80)})\n`;
+                const toolName = normalizeToolName(item);
+                const toolInput = normalizeToolInput(item);
+                const progressLine = `  [${elapsed}s] turn ${liveTurnCount} tool #${liveToolCount}: ${toolName}(${truncate(JSON.stringify(toolInput), 80)})\n`;
                 process.stderr.write(progressLine);
 
                 // Persist progress.log
@@ -213,7 +227,7 @@ export async function runSkillTest(options: {
                 // Write heartbeat (atomic)
                 if (runId && testName) {
                   try {
-                    const toolDesc = `${item.name}(${truncate(JSON.stringify(item.input || {}), 60)})`;
+                    const toolDesc = `${toolName}(${truncate(JSON.stringify(toolInput), 60)})`;
                     atomicWriteSync(HEARTBEAT_PATH, JSON.stringify({
                       runId,
                       pid: proc.pid,
@@ -279,7 +293,7 @@ export async function runSkillTest(options: {
   // Use resultLine for structured result data
   if (resultLine) {
     if (resultLine.is_error) {
-      // claude -p can return subtype=success with is_error=true (e.g. API connection failure)
+      // Some runners report success subtype with is_error=true on transport failures.
       exitReason = 'error_api';
     } else if (resultLine.subtype === 'success') {
       exitReason = 'success';
@@ -313,11 +327,11 @@ export async function runSkillTest(options: {
     } catch { /* non-fatal */ }
   }
 
-  // Cost from result line (exact) or estimate from chars
+  // Cost from result line when available, otherwise keep zeroed estimate.
   const turnsUsed = resultLine?.num_turns || 0;
-  const estimatedCost = resultLine?.total_cost_usd || 0;
+  const estimatedCost = resultLine?.total_cost_usd || resultLine?.cost_usd || 0;
   const inputChars = prompt.length;
-  const outputChars = (resultLine?.result || '').length;
+  const outputChars = (resultLine?.result || resultLine?.output || '').length;
   const estimatedTokens = (resultLine?.usage?.input_tokens || 0)
     + (resultLine?.usage?.output_tokens || 0)
     + (resultLine?.usage?.cache_read_input_tokens || 0);
@@ -330,5 +344,5 @@ export async function runSkillTest(options: {
     turnsUsed,
   };
 
-  return { toolCalls, browseErrors, exitReason, duration, output: resultLine?.result || '', costEstimate, transcript };
+  return { toolCalls, browseErrors, exitReason, duration, output: resultLine?.result || resultLine?.output || '', costEstimate, transcript };
 }

@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 /**
- * skill:check — Health summary for all SKILL.md files.
+ * skill:check — Health summary for generated agent docs.
  *
  * Reports:
- *   - Command validation (valid/invalid/snapshot errors)
- *   - Template coverage (which SKILL.md files have .tmpl sources)
+ *   - Legacy SKILL.md command validation (deprecated compatibility)
+ *   - Copilot agent file coverage
  *   - Freshness check (generated files match committed files)
  */
 
@@ -65,6 +65,32 @@ for (const file of SKILL_FILES) {
   }
 }
 
+// ─── Copilot agents ───────────────────────────────────────
+
+console.log('\n  Copilot Agents:');
+const AGENT_FILES = [
+  'gstack', 'browse', 'qa', 'qa-only', 'ship', 'review', 'retro',
+  'plan-ceo-review', 'plan-eng-review', 'setup-browser-cookies',
+  'plan-design-review', 'qa-design-review', 'gstack-upgrade',
+  'design-consultation', 'document-release',
+].map((slug) => `.github/agents/${slug}.agent.md`);
+
+for (const file of AGENT_FILES) {
+  const fullPath = path.join(ROOT, file);
+  if (!fs.existsSync(fullPath)) {
+    hasErrors = true;
+    console.log(`  \u274c ${file.padEnd(30)} — missing`);
+    continue;
+  }
+  const content = fs.readFileSync(fullPath, 'utf-8');
+  if (!content.includes('AUTO-GENERATED') || !content.startsWith('---\n')) {
+    hasErrors = true;
+    console.log(`  \u274c ${file.padEnd(30)} — invalid header/frontmatter`);
+    continue;
+  }
+  console.log(`  \u2705 ${file.padEnd(30)} — present`);
+}
+
 // ─── Templates ──────────────────────────────────────────────
 
 console.log('\n  Templates:');
@@ -100,7 +126,7 @@ for (const file of SKILL_FILES) {
 
 console.log('\n  Freshness:');
 try {
-  execSync('bun run scripts/gen-skill-docs.ts --dry-run', { cwd: ROOT, stdio: 'pipe' });
+  execSync('bun run scripts/gen-skill-docs.ts --platform=copilot --dry-run', { cwd: ROOT, stdio: 'pipe' });
   console.log('  \u2705 All generated files are fresh');
 } catch (err: any) {
   hasErrors = true;

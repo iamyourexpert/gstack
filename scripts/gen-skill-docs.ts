@@ -17,6 +17,18 @@ import * as path from 'path';
 const ROOT = path.resolve(import.meta.dir, '..');
 const DRY_RUN = process.argv.includes('--dry-run');
 
+type Platform = 'copilot' | 'claude' | 'both';
+
+function parsePlatformArg(): Platform {
+  const flag = process.argv.find((arg) => arg.startsWith('--platform='));
+  if (!flag) return 'copilot';
+  const value = flag.split('=')[1] as Platform;
+  if (value === 'copilot' || value === 'claude' || value === 'both') return value;
+  throw new Error(`Invalid --platform value: ${value}. Use copilot, claude, or both.`);
+}
+
+const PLATFORM = parsePlatformArg();
+
 // ─── Placeholder Resolvers ──────────────────────────────────
 
 function generateCommandReference(): string {
@@ -94,7 +106,39 @@ function generateSnapshotFlags(): string {
   return lines.join('\n');
 }
 
-function generatePreamble(): string {
+function generatePreamble(platform: Platform): string {
+  if (platform === 'copilot') {
+    return `## Preamble (run first)
+
+\`\`\`bash
+_UPD=$(./bin/gstack-update-check 2>/dev/null || true)
+[ -n "$_UPD" ] && echo "$_UPD" || true
+mkdir -p ~/.gstack/sessions
+touch ~/.gstack/sessions/"$PPID"
+_SESSIONS=$(find ~/.gstack/sessions -mmin -120 -type f 2>/dev/null | wc -l | tr -d ' ')
+find ~/.gstack/sessions -mmin +120 -type f -delete 2>/dev/null || true
+_CONTRIB=$(./bin/gstack-config get gstack_contributor 2>/dev/null || true)
+_BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
+echo "BRANCH: $_BRANCH"
+\`\`\`
+
+If output shows \`UPGRADE_AVAILABLE <old> <new>\`: read \`.github/agents/gstack-upgrade.agent.md\` and follow the "Inline upgrade flow" (auto-upgrade if configured, otherwise ask the user with 4 options, write snooze state if declined). If \`JUST_UPGRADED <from> <to>\`: tell user "Running gstack v{to} (just updated!)" and continue.
+
+## Ask User Format
+
+When asking the user a decision question, include:
+1. Re-ground: project, current branch from \`_BRANCH\`, and current task.
+2. Simplify: plain English explanation.
+3. Recommendation: one clear recommendation and reason.
+4. Options: concise lettered options.
+
+Per-agent instructions may add additional formatting rules on top of this baseline.
+
+## Contributor Mode
+
+If \`_CONTRIB\` is \`true\`: you are in contributor mode. At the end of each major workflow step, reflect on gstack tooling quality and file actionable reports to \`~/.gstack/contributor-logs/\` if there is a clear bug or notable workflow pain.`;
+  }
+
   return `## Preamble (run first)
 
 \`\`\`bash
@@ -162,6 +206,27 @@ Slug: lowercase, hyphens, max 60 chars (e.g. \`browse-js-no-await\`). Skip if fi
 }
 
 function generateBrowseSetup(): string {
+  if (PLATFORM === 'copilot') {
+    return `## SETUP (run this check BEFORE any browse command)
+
+\`\`\`bash
+_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
+B=""
+[ -n "$_ROOT" ] && [ -x "$_ROOT/browse/dist/browse" ] && B="$_ROOT/browse/dist/browse"
+[ -z "$B" ] && [ -x "$HOME/.copilot/skills/gstack/browse/dist/browse" ] && B="$HOME/.copilot/skills/gstack/browse/dist/browse"
+if [ -x "$B" ]; then
+  echo "READY: $B"
+else
+  echo "NEEDS_SETUP"
+fi
+\`\`\`
+
+If \`NEEDS_SETUP\`:
+1. Tell the user: "gstack browse needs a one-time build (~10 seconds). OK to proceed?" Then stop and wait.
+2. Run: \`bun run build\`
+3. Re-run setup check.`;
+  }
+
   return `## SETUP (run this check BEFORE any browse command)
 
 \`\`\`bash
@@ -812,28 +877,108 @@ Tie everything to user goals and product objectives. Always suggest specific imp
 10. **Depth over breadth.** 5-10 well-documented findings with screenshots and specific suggestions > 20 vague observations.`;
 }
 
-const RESOLVERS: Record<string, () => string> = {
+function getResolvers(platform: Platform): Record<string, () => string> {
+  return {
   COMMAND_REFERENCE: generateCommandReference,
   SNAPSHOT_FLAGS: generateSnapshotFlags,
-  PREAMBLE: generatePreamble,
+  PREAMBLE: () => generatePreamble(platform),
   BROWSE_SETUP: generateBrowseSetup,
   BASE_BRANCH_DETECT: generateBaseBranchDetect,
   QA_METHODOLOGY: generateQAMethodology,
   DESIGN_METHODOLOGY: generateDesignMethodology,
-};
+  };
+}
 
 // ─── Template Processing ────────────────────────────────────
 
-const GENERATED_HEADER = `<!-- AUTO-GENERATED from {{SOURCE}} — do not edit directly -->\n<!-- Regenerate: bun run gen:skill-docs -->\n`;
+function getGeneratedHeader(source: string, platform: Platform): string {
+  if (platform === 'claude') {
+    return `<!-- AUTO-GENERATED from ${source} — do not edit directly -->\n<!-- Regenerate: bun run gen:skill-docs --platform=claude -->\n<!-- DEPRECATED: Claude skill output. Use .github/agents/*.agent.md -->\n`;
+  }
+  return `<!-- AUTO-GENERATED from ${source} — do not edit directly -->\n<!-- Regenerate: bun run gen:skill-docs --platform=copilot -->\n`;
+}
 
-function processTemplate(tmplPath: string): { outputPath: string; content: string } {
+const CLAUDE_TO_COPILOT_TOOLS: Record<string, string> = {
+  Bash: 'execute',
+  Read: 'read',
+  Write: 'edit',
+  Edit: 'edit',
+  Grep: 'search',
+  Glob: 'search',
+  AskUserQuestion: 'agent',
+};
+
+function slugFromTemplatePath(tmplPath: string): string {
+  const rel = path.relative(ROOT, tmplPath);
+  if (rel === 'SKILL.md.tmpl') return 'gstack';
+  return rel.split(path.sep)[0];
+}
+
+function outputPathForTemplate(tmplPath: string, platform: Platform): string {
+  if (platform === 'claude') return tmplPath.replace(/\.tmpl$/, '');
+  const slug = slugFromTemplatePath(tmplPath);
+  return path.join(ROOT, '.github', 'agents', `${slug}.agent.md`);
+}
+
+function transformFrontmatterForCopilot(content: string): string {
+  if (!content.startsWith('---\n')) return content;
+  const end = content.indexOf('\n---\n', 4);
+  if (end === -1) return content;
+
+  const fm = content.slice(4, end);
+  const body = content.slice(end + 5);
+
+  const lines = fm.split('\n');
+  const out: string[] = [];
+  const tools: string[] = [];
+  let inAllowedTools = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('version:')) continue;
+
+    if (trimmed === 'allowed-tools:') {
+      inAllowedTools = true;
+      continue;
+    }
+
+    if (inAllowedTools) {
+      if (trimmed.startsWith('- ')) {
+        const tool = trimmed.slice(2).trim();
+        const mapped = CLAUDE_TO_COPILOT_TOOLS[tool];
+        if (mapped) tools.push(mapped);
+        continue;
+      }
+      inAllowedTools = false;
+    }
+
+    out.push(line);
+  }
+
+  const uniqueTools = Array.from(new Set(tools));
+  if (uniqueTools.length > 0) {
+    out.push(`tools: [${uniqueTools.map((tool) => `'${tool}'`).join(', ')}]`);
+  }
+
+  return `---\n${out.join('\n')}\n---\n${body}`;
+}
+
+function transformBodyForCopilot(content: string): string {
+  return content
+    .replaceAll('AskUserQuestion', 'vscode_askQuestions')
+    .replaceAll('~/.claude/skills/gstack/', '.github/agents/')
+    .replaceAll('.claude/skills/gstack/', '.github/agents/');
+}
+
+function processTemplate(tmplPath: string, platform: Platform): { outputPath: string; content: string } {
   const tmplContent = fs.readFileSync(tmplPath, 'utf-8');
   const relTmplPath = path.relative(ROOT, tmplPath);
-  const outputPath = tmplPath.replace(/\.tmpl$/, '');
+  const outputPath = outputPathForTemplate(tmplPath, platform);
+  const resolvers = getResolvers(platform);
 
   // Replace placeholders
   let content = tmplContent.replace(/\{\{(\w+)\}\}/g, (match, name) => {
-    const resolver = RESOLVERS[name];
+    const resolver = resolvers[name];
     if (!resolver) throw new Error(`Unknown placeholder {{${name}}} in ${relTmplPath}`);
     return resolver();
   });
@@ -844,8 +989,13 @@ function processTemplate(tmplPath: string): { outputPath: string; content: strin
     throw new Error(`Unresolved placeholders in ${relTmplPath}: ${remaining.join(', ')}`);
   }
 
+  if (platform === 'copilot') {
+    content = transformFrontmatterForCopilot(content);
+    content = transformBodyForCopilot(content);
+  }
+
   // Prepend generated header (after frontmatter)
-  const header = GENERATED_HEADER.replace('{{SOURCE}}', path.basename(tmplPath));
+  const header = getGeneratedHeader(path.basename(tmplPath), platform);
   const fmEnd = content.indexOf('---', content.indexOf('---') + 3);
   if (fmEnd !== -1) {
     const insertAt = content.indexOf('\n', fmEnd) + 1;
@@ -886,25 +1036,33 @@ function findTemplates(): string[] {
 
 let hasChanges = false;
 
-for (const tmplPath of findTemplates()) {
-  const { outputPath, content } = processTemplate(tmplPath);
-  const relOutput = path.relative(ROOT, outputPath);
+const platforms: Platform[] = PLATFORM === 'both' ? ['copilot', 'claude'] : [PLATFORM];
 
-  if (DRY_RUN) {
-    const existing = fs.existsSync(outputPath) ? fs.readFileSync(outputPath, 'utf-8') : '';
-    if (existing !== content) {
-      console.log(`STALE: ${relOutput}`);
-      hasChanges = true;
-    } else {
-      console.log(`FRESH: ${relOutput}`);
+for (const platform of platforms) {
+  for (const tmplPath of findTemplates()) {
+    const { outputPath, content } = processTemplate(tmplPath, platform);
+    const relOutput = path.relative(ROOT, outputPath);
+
+    if (!DRY_RUN) {
+      fs.mkdirSync(path.dirname(outputPath), { recursive: true });
     }
-  } else {
-    fs.writeFileSync(outputPath, content);
-    console.log(`GENERATED: ${relOutput}`);
+
+    if (DRY_RUN) {
+      const existing = fs.existsSync(outputPath) ? fs.readFileSync(outputPath, 'utf-8') : '';
+      if (existing !== content) {
+        console.log(`STALE: ${relOutput}`);
+        hasChanges = true;
+      } else {
+        console.log(`FRESH: ${relOutput}`);
+      }
+    } else {
+      fs.writeFileSync(outputPath, content);
+      console.log(`GENERATED: ${relOutput}`);
+    }
   }
 }
 
 if (DRY_RUN && hasChanges) {
-  console.error('\nGenerated SKILL.md files are stale. Run: bun run gen:skill-docs');
+  console.error('\nGenerated skill files are stale. Run: bun run gen:skill-docs');
   process.exit(1);
 }
