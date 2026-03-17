@@ -4,7 +4,7 @@ description: |
   Weekly engineering retrospective. Analyzes commit history, work patterns,
   and code quality metrics with persistent history and trend tracking.
   Team-aware: breaks down per-person contributions with praise and growth areas.
-tools: ['execute', 'read', 'edit', 'search', 'agent']
+tools: ['execute', 'read', 'edit', 'search', 'agent','vscode']
 ---
 <!-- AUTO-GENERATED from SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: bun run gen:skill-docs --platform=copilot -->

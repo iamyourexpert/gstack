@@ -5,7 +5,7 @@ description: |
   challenge premises, expand scope when it creates a better product. Three modes:
   SCOPE EXPANSION (dream big), HOLD SCOPE (maximum rigor), SCOPE REDUCTION
   (strip to essentials).
-tools: ['read', 'search', 'execute', 'agent']
+tools: [vscode, execute, read, agent, search]
 ---
 <!-- AUTO-GENERATED from SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: bun run gen:skill-docs --platform=copilot -->

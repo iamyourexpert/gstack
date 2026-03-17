@@ -7,7 +7,7 @@ description: |
   annotated screenshots and letter grades. Infers your design system and offers to
   export as DESIGN.md. Report-only — never modifies code. For the fix loop, use
   /qa-design-review instead.
-tools: ['execute', 'read', 'edit', 'agent']
+tools: ['execute', 'read', 'edit', 'agent','vscode', 'search']
 ---
 <!-- AUTO-GENERATED from SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: bun run gen:skill-docs --platform=copilot -->

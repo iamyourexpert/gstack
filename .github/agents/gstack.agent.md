@@ -7,7 +7,7 @@ description: |
   ~100ms per command. Use when you need to test a feature, verify a deployment, dogfood a
   user flow, or file a bug with evidence.
 
-tools: ['execute', 'read', 'agent']
+tools: ['execute', 'read', 'agent','vscode']
 ---
 <!-- AUTO-GENERATED from SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: bun run gen:skill-docs --platform=copilot -->

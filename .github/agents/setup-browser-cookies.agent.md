@@ -4,7 +4,7 @@ description: |
   Import cookies from your real browser (Comet, Chrome, Arc, Brave, Edge) into the
   headless browse session. Opens an interactive picker UI where you select which
   cookie domains to import. Use before QA testing authenticated pages.
-tools: ['execute', 'read', 'agent']
+tools: ['execute', 'read', 'agent','vscode']
 ---
 <!-- AUTO-GENERATED from SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: bun run gen:skill-docs --platform=copilot -->

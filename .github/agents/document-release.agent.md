@@ -4,7 +4,7 @@ description: |
   Post-ship documentation update. Reads all project docs, cross-references the
   diff, updates README/ARCHITECTURE/CONTRIBUTING/CLAUDE.md to match what shipped,
   polishes CHANGELOG voice, cleans up TODOS, and optionally bumps VERSION.
-tools: ['execute', 'read', 'edit', 'search', 'agent']
+tools: ['execute', 'read', 'edit', 'search', 'agent','vscode']
 ---
 <!-- AUTO-GENERATED from SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: bun run gen:skill-docs --platform=copilot -->

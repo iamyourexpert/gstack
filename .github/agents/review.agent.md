@@ -3,7 +3,7 @@ name: review
 description: |
   Pre-landing PR review. Analyzes diff against the base branch for SQL safety, LLM trust
   boundary violations, conditional side effects, and other structural issues.
-tools: ['execute', 'read', 'edit', 'search', 'agent']
+tools: ['execute', 'read', 'edit', 'search', 'agent','vscode']
 ---
 <!-- AUTO-GENERATED from SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: bun run gen:skill-docs --platform=copilot -->

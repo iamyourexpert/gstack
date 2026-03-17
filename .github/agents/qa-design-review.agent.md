@@ -5,7 +5,7 @@ description: |
   AI slop patterns, and slow interactions — then fixes them. Iteratively fixes issues
   in source code, committing each fix atomically and re-verifying with before/after
   screenshots. For report-only mode, use /plan-design-review instead.
-tools: ['execute', 'read', 'edit', 'search', 'agent']
+tools: ['execute', 'read', 'edit', 'search', 'agent','vscode']
 ---
 <!-- AUTO-GENERATED from SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: bun run gen:skill-docs --platform=copilot -->

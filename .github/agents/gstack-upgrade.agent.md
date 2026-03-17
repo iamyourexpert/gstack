@@ -3,7 +3,7 @@ name: gstack-upgrade
 description: |
   Upgrade gstack to the latest version. Detects global vs vendored install,
   runs the upgrade, and shows what's new.
-tools: ['execute', 'read', 'edit', 'agent']
+tools: ['execute', 'read', 'edit', 'agent','vscode']
 ---
 <!-- AUTO-GENERATED from SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: bun run gen:skill-docs --platform=copilot -->
@@ -17,7 +17,7 @@ Upgrade gstack to the latest version and show what's new.
 This section is referenced by all skill preambles when they detect `UPGRADE_AVAILABLE`.
 
 ### Step 1: Ask the user (or auto-upgrade)
-
+ 
 First, check if auto-upgrade is enabled:
 ```bash
 _AUTO=""
